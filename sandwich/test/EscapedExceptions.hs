@@ -5,6 +5,7 @@ module EscapedExceptions (
   , main
   ) where
 
+import Control.Monad
 import Control.Monad.IO.Class
 import Control.Monad.Trans.Writer
 import Data.String.Interpolate
@@ -21,6 +22,7 @@ import UnliftIO.Exception
 tests :: MonadIO m => FilePath -> WriterT [SomeException] m ()
 tests testRunsDir = do
   run (siblingsFinishWhenExceptionEscapesNode testRunsDir)
+  run (nodesWithUncreatableFoldersFail testRunsDir)
   run formatterFinalizeFailureFailsRun
 
 main :: IO ()
@@ -46,6 +48,34 @@ siblingsFinishWhenExceptionEscapesNode testRunsDir = withTempArtifactsDir testRu
   waitForAllNodesDone 10_000_000 rts >>= \case
     [] -> return ()
     notDone -> expectationFailure [i|Nodes never finished: #{notDone}|]
+
+-- | A node whose folder can't be created should fail, without stopping the nodes after it.
+nodesWithUncreatableFoldersFail :: (HasCallStack) => FilePath -> IO ()
+nodesWithUncreatableFoldersFail testRunsDir = withTempArtifactsDir testRunsDir $ \dir -> do
+  rts <- startSandwichTree (defaultOptions { optionsTestArtifactsDirectory = TestArtifactsFixedDirectory dir }) $
+    introduceWith "runner" fakeDatabaseLabel (\action -> void $ action FakeDatabase) $ do
+      it "blocks the next two folders" $ do
+        getCurrentFolder >>= \case
+          Nothing -> expectationFailure "Expected a test folder"
+          Just folder -> forM_ ["1_test", "2_around"] $ \name -> liftIO $ writeFile (takeDirectory folder </> name) ""
+      it "test" $ return ()
+      around "around" void $
+        it "inside" $ return ()
+      it "after" $ return ()
+
+  waitForAllNodesDone 10_000_000 rts >>= \case
+    [] -> return ()
+    notDone -> expectationFailure [i|Nodes never finished: #{notDone}|]
+
+  (fmap statusToResult . concatMap getStatuses) <$> fixTree rts >>= \case
+    [ Success
+      , Success
+      , Failure (GotException {})
+      , Failure (GotException {})
+      , Failure (GotException {})
+      , Success
+      ] -> return ()
+    results -> expectationFailure [i|Unexpected results: #{results}|]
 
 -- | A formatter that throws while finalizing should fail the run with its exception, not hang it.
 formatterFinalizeFailureFailsRun :: (HasCallStack) => IO ()
