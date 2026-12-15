@@ -372,7 +372,16 @@ runNodesSequentially :: HasBaseContext context => [RunNode context] -> context -
 runNodesSequentially children ctx =
   flip withException (\(e :: SomeAsyncException) -> cancelAllChildrenWith children e) $
     forM (L.filter (shouldRunChild ctx) children) $ \child ->
-      startTree child ctx >>= wait
+      startTree child ctx >>= waitForChild
+
+-- | Wait for a child's result. An exception that escaped the child's runner has already been
+-- recorded as its result, so count it as a failure rather than abandoning its siblings, which
+-- nothing else would ever run or finish. Async exceptions are still rethrown.
+waitForChild :: Async Result -> IO Result
+waitForChild child = waitCatch child >>= \case
+  Right result -> return result
+  Left e | Just (_ :: SomeAsyncException) <- fromException e -> E.throwIO e
+         | otherwise -> return $ exceptionToResult e
 
 -- | Run a list of children concurrently, cancelling everything on async exception
 runNodesConcurrently :: forall context. HasBaseContext context => RunNodeCommon -> [RunNode context] -> context -> IO [Result]
@@ -523,16 +532,19 @@ emitEvent _ _ _ _ _ = return ()
 recordExceptionInStatus :: (MonadIO m) => RunNode context -> SomeException -> m ()
 recordExceptionInStatus node e = do
   endTime <- liftIO getCurrentTime
-  let ret = case fromException e of
-        Just (e' :: SomeAsyncException) -> Failure (GotAsyncException Nothing Nothing (SomeAsyncExceptionWithEq e'))
-        _ -> case fromException e of
-          Just (e' :: FailureReason) -> Failure e'
-          _ -> Failure (GotException Nothing Nothing (SomeExceptionWithEq e))
+  let ret = exceptionToResult e
   -- Do the descendants first, so anyone waiting on this node sees a finished subtree
   liftIO $ markUnfinishedNodesDone node ret
   liftIO $ atomically $ modifyTVar' (runTreeStatus (runNodeCommon node)) $ \case
     Running {..} -> Done statusStartTime statusSetupFinishTime statusTeardownStartTime endTime ret
     _ -> Done endTime Nothing Nothing endTime ret
+
+exceptionToResult :: SomeException -> Result
+exceptionToResult e = case fromException e of
+  Just (e' :: SomeAsyncException) -> Failure (GotAsyncException Nothing Nothing (SomeAsyncExceptionWithEq e'))
+  _ -> case fromException e of
+    Just (e' :: FailureReason) -> Failure e'
+    _ -> Failure (GotException Nothing Nothing (SomeExceptionWithEq e))
 
 timed :: forall m a s l t. (MonadUnliftIO m) => RunNodeCommonWithStatus s l t -> Bool -> BaseContext -> String -> m a -> m (a, UTCTime, UTCTime)
 timed _rnc recordTime bc@(BaseContext {}) label action = do

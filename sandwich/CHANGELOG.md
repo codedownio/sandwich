@@ -1,5 +1,9 @@
 # Changelog for sandwich
 
+## Unreleased
+
+* Fix a hang when a test's folder can't be created. The test now fails, and its siblings still run (#150).
+
 ## 0.4.0.0
 
 * TUI: be able to press 'S' to open the speedscope profile in a browser.
