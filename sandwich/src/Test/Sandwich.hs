@@ -69,7 +69,6 @@ module Test.Sandwich (
   , timeAction
   , withTimingProfile
   , withTimingProfile'
-  , withLocalTimingProfile
 
   -- * Managed async
   --
