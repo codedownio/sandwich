@@ -13,6 +13,7 @@ module Test.Sandwich.TestTimer (
 
   , withTimingProfile
   , withTimingProfile'
+  , withLocalTimingProfile
 
   , TimingLaneSource
   , newTimingLaneSource
@@ -103,6 +104,19 @@ withTimingProfile' :: (Monad m)
   -> SpecFree (LabelValue "testTimerProfile" TestTimerProfile :> context) m ()
   -> SpecFree context m ()
 withTimingProfile' getName = introduce' timingNodeOptions [i|Switch test timer profile to dynamic value|] testTimerProfile (TestTimerProfile <$> getName) (\_ -> return ())
+
+-- | Record this action under the given profile, leaving the profile of the surrounding node alone.
+-- Frames within one profile have to nest, so actions that run concurrently each need their own.
+withLocalTimingProfile :: (MonadIO m, HasBaseContextMonad context m)
+  -- | Profile name
+  => ProfileName
+  -> m a
+  -> m a
+withLocalTimingProfile profileName action = do
+  BaseContext {baseContextTimingProfile} <- asks getBaseContext
+  previous <- readTVarIO baseContextTimingProfile
+  var <- newTVarIO (TimingProfile profileName (timingProfileLanes previous))
+  local (`modifyBaseContext` (\bc -> bc { baseContextTimingProfile = var })) action
 
 -- * Timing lanes
 
