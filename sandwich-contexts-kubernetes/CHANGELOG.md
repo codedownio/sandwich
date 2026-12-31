@@ -1,5 +1,9 @@
 # Changelog for sandwich-contexts-kubernetes
 
+## Unreleased
+
+* Add `minikubeClusterRemoveVolumesOnTeardown`, to skip removing the node volumes at teardown when the container runtime is disposable.
+
 ## 0.2.0.0
 
 * Add `Test.Sandwich.Contexts.Kubernetes.MetricsServer` to install the metrics-server (so `kubectl top` / the metrics API work), with configurable manifest source and `--kubelet-insecure-tls`.

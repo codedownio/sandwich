@@ -74,6 +74,10 @@ data MinikubeClusterOptions = MinikubeClusterOptions {
   -- running @minikube delete@. Only applies to the @docker@ driver, where a
   -- node is just a container; ignored otherwise. Can be faster.
   , minikubeClusterForceRemove :: Bool
+  -- | Remove the node volumes when tearing the cluster down. Only applies to
+  -- the @docker@ and @podman@ drivers. Removing them can be slow, and isn't
+  -- needed when the container runtime itself is about to be thrown away.
+  , minikubeClusterRemoveVolumesOnTeardown :: Bool
   }
 defaultMinikubeClusterOptions :: MinikubeClusterOptions
 defaultMinikubeClusterOptions = MinikubeClusterOptions {
@@ -85,6 +89,7 @@ defaultMinikubeClusterOptions = MinikubeClusterOptions {
   , minikubeClusterMemory = Nothing
   , minikubeClusterExtraEnv = []
   , minikubeClusterForceRemove = False
+  , minikubeClusterRemoveVolumesOnTeardown = True
   }
 
 -- * Introduce
@@ -197,7 +202,7 @@ withMinikubeCluster'' clusterName minikubeBinary options@(MinikubeClusterOptions
                    minikubeClusterDriver
                    minikubeClusterExtraFlags
                    minikubeClusterExtraEnv
-                   minikubeClusterForceRemove deleteLogFile
+                   minikubeClusterForceRemove minikubeClusterRemoveVolumesOnTeardown deleteLogFile
              ))
              (\p -> timeAction "use Minikube cluster" $ do
                  waitForProcess p >>= \case
