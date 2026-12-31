@@ -8,7 +8,7 @@
 * Make metrics-server installation on kind clusters configurable via `kindClusterMetricsServer` (defaults on, bumped to v0.7.2) instead of always installing v0.6.4.
 * Clean up leftover container-runtime volumes and per-profile state dirs after tearing down a Minikube cluster.
 * Add `loadImagesIfNecessaryWithRetries'`, to load several images concurrently (each with `withImageLoadRetry`) under a single timing frame.
-* Add `minikubeClusterRemoveVolumes`, to skip removing the node volumes at teardown when the container runtime is disposable.
+* Add `minikubeClusterRemoveVolumesOnTeardown`, to skip removing the node volumes at teardown when the container runtime is disposable.
 * Fix `withKubectlPortForward` never restarting the forward after it exits, leaving the local port unbound for the rest of the run.
 * Gate the Postgres readiness probe on the pod IP, so it doesn't report ready against the temporary server the entrypoint runs during setup.
 * Retry `minikube image load` when it reports a transient push failure, instead of failing the cluster context outright.
