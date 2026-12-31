@@ -27,6 +27,7 @@ module Test.Sandwich.Contexts.Kubernetes.Images (
   -- * Load images if not present
   , loadImageIfNecessary
   , loadImageIfNecessary'
+  , loadImagesIfNecessaryWithRetries'
 
   -- * Retry helpers
   , withImageLoadRetry
@@ -48,6 +49,7 @@ import Control.Monad.Catch (Handler(..), MonadMask)
 import Control.Monad.IO.Unlift
 import Control.Monad.Logger
 import Control.Retry
+import qualified Data.List as L
 import Data.String.Interpolate
 import Data.Text as T
 import Relude
@@ -57,6 +59,7 @@ import qualified Test.Sandwich.Contexts.Kubernetes.KindCluster as Kind
 import qualified Test.Sandwich.Contexts.Kubernetes.MinikubeCluster.Images as Minikube
 import Test.Sandwich.Contexts.Kubernetes.Types
 import Test.Sandwich.Contexts.Kubernetes.Util.Images
+import UnliftIO.Async
 
 
 -- | Get the images loaded onto the cluster.
@@ -136,11 +139,33 @@ loadImageIfNecessary' :: (
   -> ImageLoadSpec
   -- | The transformed image name
   -> m Text
-loadImageIfNecessary' kcc imageLoadSpec = do
+loadImageIfNecessary' = loadImageIfNecessaryWith loadImage'
+
+loadImageIfNecessaryWith :: (
+  HasCallStack, MonadFail m, KubernetesBasic context m
+  ) => (KubernetesClusterContext -> ImageLoadSpec -> m Text) -> KubernetesClusterContext -> ImageLoadSpec -> m Text
+loadImageIfNecessaryWith load kcc imageLoadSpec = do
   imageName <- imageLoadSpecToImageName imageLoadSpec
   unlessM (clusterContainsImage' kcc imageName) $
-    void $ loadImage' kcc imageLoadSpec
+    void $ load kcc imageLoadSpec
   return imageName
+
+-- | Load several images at once with 'loadImageIfNecessary'', wrapping each in 'withImageLoadRetry'.
+-- The loads are timed together, as a single frame.
+loadImagesIfNecessaryWithRetries' :: (
+  HasCallStack, MonadFail m, MonadMask m, KubernetesBasic context m
+  )
+  -- | Cluster context
+  => KubernetesClusterContext
+  -- | Image load specs
+  -> [ImageLoadSpec]
+  -- | The transformed image names, in the same order
+  -> m [Text]
+loadImagesIfNecessaryWithRetries' kcc imageLoadSpecs =
+  timeAction [i|Loading #{L.length imageLoadSpecs} container images|] $
+    forConcurrently imageLoadSpecs $ \imageLoadSpec ->
+      withImageLoadRetry imageLoadSpec $
+        loadImageIfNecessaryWith loadImageUntimed kcc imageLoadSpec
 
 -- | Load an image into a Kubernetes cluster. This will load the image onto the cluster
 -- and return the modified image name (i.e. the name by which the cluster knows the image).
@@ -165,15 +190,21 @@ loadImage' :: (
   -> ImageLoadSpec
   -- | The loaded image name
   -> m Text
-loadImage' (KubernetesClusterContext {kubernetesClusterType, kubernetesClusterName}) imageLoadSpec = do
+loadImage' kcc imageLoadSpec =
+  timeAction [i|Loading container image '#{imageLoadSpec}'|] $
+    loadImageUntimed kcc imageLoadSpec
+
+loadImageUntimed :: (
+  HasCallStack, MonadFail m, KubernetesBasic context m
+  ) => KubernetesClusterContext -> ImageLoadSpec -> m Text
+loadImageUntimed (KubernetesClusterContext {kubernetesClusterType, kubernetesClusterName}) imageLoadSpec = do
   debug [i|Loading container image '#{imageLoadSpec}'|]
-  timeAction [i|Loading container image '#{imageLoadSpec}'|] $ do
-    case kubernetesClusterType of
-      (KubernetesClusterKind {..}) ->
-        Kind.loadImageKind kubernetesClusterTypeKindBinary kubernetesClusterTypeKindClusterName imageLoadSpec kubernetesClusterTypeKindClusterEnvironment
-      (KubernetesClusterMinikube {..}) ->
-        -- Don't pass minikubeFlags; see comment above.
-        Minikube.loadImageMinikube kubernetesClusterTypeMinikubeBinary kubernetesClusterName [] kubernetesClusterTypeMinikubeExtraEnvironment imageLoadSpec
+  case kubernetesClusterType of
+    (KubernetesClusterKind {..}) ->
+      Kind.loadImageKind kubernetesClusterTypeKindBinary kubernetesClusterTypeKindClusterName imageLoadSpec kubernetesClusterTypeKindClusterEnvironment
+    (KubernetesClusterMinikube {..}) ->
+      -- Don't pass minikubeFlags; see comment above.
+      Minikube.loadImageMinikube kubernetesClusterTypeMinikubeBinary kubernetesClusterName [] kubernetesClusterTypeMinikubeExtraEnvironment imageLoadSpec
 
         -- Because of the possible silent failure in "minikube image load", confirm that this
         -- image made it onto the cluster.
