@@ -35,9 +35,10 @@ removeMinikubeCluster :: (
   -> [Text]
   -> [(String, String)]
   -> Bool
+  -> Bool
   -> FilePath
   -> m ()
-removeMinikubeCluster clusterName minikubeBinary driver extraFlags' extraEnv forceRemove deleteLogFile = do
+removeMinikubeCluster clusterName minikubeBinary driver extraFlags' extraEnv forceRemove removeVolumes deleteLogFile = do
   -- For container-runtime drivers (docker/podman) each node is a container, with a
   -- volume named after it. Capture the names now, while the containers still exist and
   -- carry minikube's labels, so we can remove both below. VM-based drivers (kvm2, etc.)
@@ -74,7 +75,8 @@ removeMinikubeCluster clusterName minikubeBinary driver extraFlags' extraEnv for
                  ExitSuccess -> return ()
                  ExitFailure n -> expectationFailure [i|Minikube cluster delete failed with code #{n}.|]
 
-  timeAction "remove cluster volumes" $ deleteClusterVolumes containerRuntime nodeNames
+  when removeVolumes $
+    timeAction "remove cluster volumes" $ deleteClusterVolumes containerRuntime nodeNames
   when usingContainerDriver $
     timeAction "remove cluster network" $ removeClusterNetwork containerRuntime clusterName
   timeAction "remove minikube profile dirs" $
