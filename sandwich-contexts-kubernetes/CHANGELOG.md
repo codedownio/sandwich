@@ -3,7 +3,7 @@
 ## Unreleased
 
 * Add `loadImagesIfNecessaryWithRetries'`, to load several images concurrently (each with `withImageLoadRetry`) under a single timing frame.
-* Add `minikubeClusterRemoveVolumes`, to skip removing the node volumes at teardown when the container runtime is disposable.
+* Add `minikubeClusterRemoveVolumesOnTeardown`, to skip removing the node volumes at teardown when the container runtime is disposable.
 
 ## 0.2.0.0
 
