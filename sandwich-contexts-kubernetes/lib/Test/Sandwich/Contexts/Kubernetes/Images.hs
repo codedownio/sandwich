@@ -27,7 +27,7 @@ module Test.Sandwich.Contexts.Kubernetes.Images (
   -- * Load images if not present
   , loadImageIfNecessary
   , loadImageIfNecessary'
-  , loadImagesIfNecessary'
+  , loadImagesIfNecessaryWithRetries'
 
   -- * Retry helpers
   , withImageLoadRetry
@@ -139,15 +139,20 @@ loadImageIfNecessary' :: (
   -> ImageLoadSpec
   -- | The transformed image name
   -> m Text
-loadImageIfNecessary' kcc imageLoadSpec = do
+loadImageIfNecessary' = loadImageIfNecessaryWith loadImage'
+
+loadImageIfNecessaryWith :: (
+  HasCallStack, MonadFail m, KubernetesBasic context m
+  ) => (KubernetesClusterContext -> ImageLoadSpec -> m Text) -> KubernetesClusterContext -> ImageLoadSpec -> m Text
+loadImageIfNecessaryWith load kcc imageLoadSpec = do
   imageName <- imageLoadSpecToImageName imageLoadSpec
   unlessM (clusterContainsImage' kcc imageName) $
-    void $ loadImage' kcc imageLoadSpec
+    void $ load kcc imageLoadSpec
   return imageName
 
--- | Load several images at once, skipping any already present on the cluster and retrying each
--- like 'withImageLoadRetry'. The loads are timed together, as a single frame.
-loadImagesIfNecessary' :: (
+-- | Load several images at once with 'loadImageIfNecessary'', wrapping each in 'withImageLoadRetry'.
+-- The loads are timed together, as a single frame.
+loadImagesIfNecessaryWithRetries' :: (
   HasCallStack, MonadFail m, MonadMask m, KubernetesBasic context m
   )
   -- | Cluster context
@@ -156,13 +161,11 @@ loadImagesIfNecessary' :: (
   -> [ImageLoadSpec]
   -- | The transformed image names, in the same order
   -> m [Text]
-loadImagesIfNecessary' kcc imageLoadSpecs =
+loadImagesIfNecessaryWithRetries' kcc imageLoadSpecs =
   timeAction [i|Loading #{L.length imageLoadSpecs} container images|] $
-    forConcurrently imageLoadSpecs $ \imageLoadSpec -> withImageLoadRetry imageLoadSpec $ do
-      imageName <- imageLoadSpecToImageName imageLoadSpec
-      unlessM (clusterContainsImage' kcc imageName) $
-        void $ loadImageUntimed kcc imageLoadSpec
-      return imageName
+    forConcurrently imageLoadSpecs $ \imageLoadSpec ->
+      withImageLoadRetry imageLoadSpec $
+        loadImageIfNecessaryWith loadImageUntimed kcc imageLoadSpec
 
 -- | Load an image into a Kubernetes cluster. This will load the image onto the cluster
 -- and return the modified image name (i.e. the name by which the cluster knows the image).
