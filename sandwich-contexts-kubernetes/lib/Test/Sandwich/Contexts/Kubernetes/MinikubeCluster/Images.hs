@@ -64,7 +64,8 @@ loadImageMinikube minikubeBinary clusterName minikubeFlags minikubeExtraEnv imag
           -- But then "minikube image load" would just write its own tarball in /tmp, like /tmp/build.12345.tar, and
           -- leave it there!
           withSystemTempDirectory "image-tarball" $ \tempDir -> do
-            let tarFile = tempDir </> "image.tar"
+            -- Minikube copies the tarball into the node under its base name, so concurrent loads need distinct names
+            let tarFile = tempDir </> takeFileName tempDir <.> "tar"
             -- TODO: don't depend on external tar file
             createProcessWithLogging (shell [i|tar -C "#{image}" --dereference --hard-dereference --xform s:'^./':: -c . > "#{tarFile}"|])
               >>= \(ps, asy) -> finally (waitForProcess ps >>= (`shouldBe` ExitSuccess))
@@ -77,7 +78,8 @@ loadImageMinikube minikubeBinary clusterName minikubeFlags minikubeExtraEnv imag
             readImageName (toString image)
           ".gz" -> do
             withSystemTempDirectory "image-tarball" $ \tempDir -> do
-              let tarFile = tempDir </> "image.tar"
+              -- Minikube copies the tarball into the node under its base name, so concurrent loads need distinct names
+              let tarFile = tempDir </> takeFileName tempDir <.> "tar"
               -- TODO: don't depend on external gzip binary
               createProcessWithLogging (shell [i|cat "#{image}" | gzip -d > "#{tarFile}"|])
                 >>= \(ps, asy) -> finally (waitForProcess ps >>= (`shouldBe` ExitSuccess))
